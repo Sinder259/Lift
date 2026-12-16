@@ -54,7 +54,7 @@ S=S||{w:[],h:[],ex:[],a:null,t:null,cfg:{...DEF}};
 // one-time removal of the old sample data; edited workouts are kept
 if(!S.v2){S.h=S.h.filter(w=>!w.sample);const old=['Push:135,85,50','Pull:115,120,55','Legs:185,155,90'];S.w=S.w.filter(w=>!(old.includes(w.name+':'+w.items.map(i=>i.wt))&&w.items.every(i=>i.sets==3&&i.reps==10&&i.rest==90&&!i.note)));S.v2=1}
 S.themes=S.themes||[];for(const w of S.w)if(!w.days){w.days=w.day>=0?[w.day]:[];delete w.day}
-S.food=S.food||[];S.meals=S.meals||[];S.water=S.water||{};S.burn=S.burn||{};S.wt=S.wt||[];S.steps=S.steps||{};if(S.cfg.mode=='dark'&&!S.cfg.bg)Object.assign(S.cfg,{bg:'#101219',sf:'#1c1f2a'});else if(S.cfg.mode=='light'&&!S.cfg.bg)Object.assign(S.cfg,{bg:'#f2f3f7',sf:'#ffffff'});delete S.cfg.mode;
+S.food=S.food||[];S.meals=S.meals||[];S.water=S.water||{};S.burn=S.burn||{};S.wt=S.wt||[];S.steps=S.steps||{};S.mp=S.mp||{budget:'',diet:[],allergy:'',stores:'',week:null};if(S.cfg.mode=='dark'&&!S.cfg.bg)Object.assign(S.cfg,{bg:'#101219',sf:'#1c1f2a'});else if(S.cfg.mode=='light'&&!S.cfg.bg)Object.assign(S.cfg,{bg:'#f2f3f7',sf:'#ffffff'});delete S.cfg.mode;
 navigator.storage?.persist?.();
 const save=()=>{try{localStorage.lift=JSON.stringify(S)}catch(e){alert('Storage is full or blocked. Export a backup.')}};
 let chart='Weekly',tab='Home',month=0,pick=null,edit=null,sel='Bench Press',q='';
@@ -83,12 +83,26 @@ const best=ex=>Math.max(0,...S.h.flatMap(w=>w.items.filter(i=>i.ex==ex).flatMap(
 function hint(x){const p=prev(x.ex),goal=x.reps||S.w.flatMap(w=>w.items).find(i=>i.ex==x.ex)?.reps;if(!goal||p.length<x.sets.length||!p.every(s=>s.r>=goal))return 0;const top=Math.max(...p.map(s=>s.w));return top?store(+(disp(top)+(imp()?5:2.5)).toFixed(1)):0}
 let tt;const toast=m=>{const el=$('#toast');el.textContent=m;clearTimeout(tt);tt=setTimeout(()=>el.textContent='',3500)};
 const due=()=>S.h.length&&Date.now()-(S.lastBackup||Math.min(...S.h.map(w=>w.start)))>30*DAY&&Date.now()>(S.snooze||0);
+let paste='',busy=false;
+const DIETS=['Vegan','Vegetarian','Carnivore','Keto','Dairy free','Gluten free','Nut free','Halal','Kosher'];
+function ask(){const m=S.mp,P=plan();return`Make a 7 day meal plan with breakfast, lunch and dinner. Each day: about ${P.kcal} calories, ${P.p} g protein, ${P.c} g carbs, ${P.f} g fat, ${P.fib} g fiber. Weekly grocery budget: $${m.budget}. Diet rules: ${m.diet.join(', ')||'none'}. Allergies and foods to exclude (strict): ${m.allergy||'none'}. Shop at: ${m.stores}. Search for current prices if you can. Reuse ingredients to save money. If the budget or goal cannot be met, say so in "note". Reply with only compact JSON: {"note":"","shopping":[["item and quantity","store",price]],"days":[{"day":"Monday","meals":[["Breakfast","name",kcal,protein,carbs,fat,fiber,"ingredients with amounts"]]}]}`}
+function load(text){try{const j=JSON.parse(text.slice(text.indexOf('{'),text.lastIndexOf('}')+1));if(!j.days.length||!j.days.every(d=>Array.isArray(d.meals))||!Array.isArray(j.shopping))throw 0;S.mp.week=j;paste='';save();render()}catch(e){alert('Could not read that plan. Paste the whole reply.')}}
+async function makePlan(){busy=true;render();try{const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key(),'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-haiku-5-5',max_tokens:8000,messages:[{role:'user',content:ask()}]})});if(!r.ok)throw 0;const d=await r.json();busy=false;load(d.content.map(x=>x.text||'').join(''))}catch(e){alert('Could not make a plan. Check your key and connection.')}busy=false;render()}
+const unsafe=t=>S.mp.allergy.toLowerCase().split(',').map(a=>a.trim().replace(/s$/,'')).filter(a=>a&&String(t).toLowerCase().includes(a));
+function ready(){const m=S.mp;if(!plan())return alert('Set your goal on the Food tab first.');if(!(+m.budget>0)||!m.stores.trim())return alert('Enter a weekly budget and at least one store.');return true}
 const V={
+Plan(){const m=S.mp,w=m.week,total=w?w.shopping.reduce((a,x)=>a+(+x[2]||0),0):0,f=(k,l,t='text')=>`<label><small>${l}</small><input data-f="mp.${k}" type="${t}" value="${esc(m[k])}"></label>`;
+return`<h1>Meal plan</h1><div class="c">${f('budget','Weekly budget, $','number')}${f('stores','Stores, separated by commas')}${f('allergy','Allergies, separated by commas')}<div class="chips">${DIETS.map(d=>btn('diet',d,d,m.diet.includes(d)?'p':'')).join('')}</div>
+${key()?btn('gen',busy?'Working…':'Make my plan','','p wide'):btn('askc','Copy request for Claude','','p wide')+`<label><small>Paste Claude’s reply</small><input data-x="paste" value="${esc(paste)}"></label><div class="row">${btn('loadp','Show my plan','','g')}</div>`}</div>
+<p><small>AI plans can be wrong. Check every label for allergens and confirm prices at the store.</small></p>
+${w?`<div class="c"><b>Estimated groceries: $${total.toFixed(2)}</b>${total>+m.budget?'<br><b>Over your budget</b>':''}${w.note?`<p>${esc(w.note)}</p>`:''}</div>${w.days.map((d,i)=>`<details class="c"><summary><b>${esc(d.day)}</b></summary>${d.meals.map((x,j)=>`<div class="li"><span><small>${esc(x[0])}</small><br><b>${esc(x[1])}</b><br><small>${esc(x[2])} cal, P ${esc(x[3])}<br>${esc(x[7])}</small>${unsafe(x[1]+' '+x[7]).length?`<br><b>⚠️ Check: ${esc(unsafe(x[1]+' '+x[7]).join(', '))}</b>`:''}</span>${btn('logm','Log',i+'.'+j)}</div>`).join('')}</details>`).join('')}
+<details class="c"><summary><b>Shopping list</b></summary>${w.shopping.map(x=>`<div class="li"><span>${esc(x[0])}<br><small>${esc(x[1])}</small></span>$${(+x[2]||0).toFixed(2)}</div>`).join('')}</details>`:''}`},
+
 Food(){const P=plan(),k=day(),log=S.food.filter(x=>x.d==k),sum=key=>log.reduce((a,x)=>a+(+x[key]||0),0),ml=S.water[k]||0,w=imp()?ml/29.5735:ml,
 burned=(S.burn[k]||0)+(P?S.h.filter(h=>h.end&&dk(h.start)==k).reduce((a,h)=>a+4*P.kg*Math.min(3,(h.end-h.start)/36e5),0):0);
 return`<h1>Food</h1><div class="c"><div class="mh">${btn('fd','‹',-1)}<b>${fday?k.slice(0,10):'Today'}</b>${btn('fd','›',1)}</div>
 ${bar('Calories',sum('kcal'),P?.kcal)}${bar('Protein',sum('p'),P?.p,'g')}${bar('Carbs',sum('c'),P?.c,'g')}${bar('Fat',sum('f'),P?.f,'g')}${bar('Fiber',sum('fib'),P?.fib,'g')}
-<div class="row">${P?btn('prof','Edit my goal','','g'):btn('prof','Set my goal','','p g')}</div></div>
+<div class="row">${P?btn('prof','Edit my goal','','g'):btn('prof','Set my goal','','p g')}${btn('tab','Weekly meal plan','Plan','g')}</div></div>
 <div class="c">${log.map(x=>`<div class="li"><span><b>${esc(x.name)}</b><br><small>${x.kcal} cal, P ${x.p}, C ${x.c}, F ${x.f}</small></span>${btn('meal','Edit',x.id)}${btn('delf','✕',x.id,'ic')}</div>`).join('')}<div class="row">${btn('meal','+ Add meal','','p g')}${S.meals.length?btn('saved','My meals','','g'):''}</div></div>
 <div class="c">${bar('Water',w,0,imp()?'fl oz':'ml')}<div class="row">${(imp()?[8,16]:[250,500]).map(n=>btn('water','+'+n,n,'g')).join('')}${btn('water','Undo',imp()?-8:-250,'g')}</div><label><small>Custom amount, then press return</small><input type="number" inputmode="decimal" data-f="water"></label></div>
 <div class="c">${bar('Active burn',burned,P?.active,'cal')}${P?`<small>Estimated total daily burn: ${P.tdee} cal</small>`:''}<label><small>Add calories burned, then press return</small><input type="number" inputmode="decimal" data-f="burn"></label></div>
@@ -130,7 +144,7 @@ const lum=h=>{const n=parseInt(h.slice(1),16);return(.299*(n>>16)+.587*(n>>8&255
 const mq=matchMedia('(prefers-color-scheme:dark)');
 function theme(){const c=S.cfg,dark=mq.matches,bg=c.bg||(dark?'#101219':'#f2f3f7'),sf=c.sf||(dark?'#1c1f2a':'#ffffff'),s=document.documentElement.style;s.setProperty('--page',`linear-gradient(170deg,${bg},${c.bg2||bg})`);for(const[k,v]of Object.entries({bg,sf,bt:ink(bg),tx:ink(sf),ac:c.accent,on:ink(c.accent)}))s.setProperty('--'+k,v);s.colorScheme=dark?'dark':'light'}
 mq.onchange=theme;
-function render(){theme();if(tab=='Active'&&!S.a)tab='Home';$('#m').innerHTML=V[tab]();$('#nv').innerHTML=['Home','Workouts','Food','Statistics','Settings'].map(t=>btn('tab',{Statistics:'Stats'}[t]||t,t,t==({Library:'Workouts',History:'Statistics'}[tab]||tab)?'on':'')).join('');timer()}
+function render(){theme();if(tab=='Active'&&!S.a)tab='Home';$('#m').innerHTML=V[tab]();$('#nv').innerHTML=['Home','Workouts','Food','Statistics','Settings'].map(t=>btn('tab',{Statistics:'Stats'}[t]||t,t,t==({Library:'Workouts',Plan:'Food',History:'Statistics'}[tab]||tab)?'on':'')).join('');timer()}
 let ac,shown='';
 function beep(){navigator.vibrate?.([300,100,300]);if(!S.cfg.sound||!ac)return;const o=ac.createOscillator();o.connect(ac.destination);o.frequency.value=880;o.start();o.stop(ac.currentTime+.6)}
 function timer(){const t=S.t,el=$('#tm');if(!t){el.hidden=true;shown='';document.body.classList.remove('timing');return}const left=Math.max(0,t.end?Math.ceil((t.end-Date.now())/1000):t.left);
@@ -159,6 +173,11 @@ function setSteps(t){const n=Math.round(+String(t).replace(/[,\s]/g,''));if(!(n>
 let gone;
 function removeSet(v){const[i,j]=v.split('.').map(Number),x=S.a?.items[i];if(!x)return;gone={id:S.a.id,i,j,set:x.sets.splice(j,1)[0]};save();render();clearTimeout(tt);$('#toast').innerHTML='Set deleted'+btn('undo','Undo');tt=setTimeout(()=>$('#toast').textContent='',4000)}
 const A={
+diet:d=>{const l=S.mp.diet;S.mp.diet=l.includes(d)?l.filter(x=>x!=d):[...l,d];if(S.mp.diet.includes('Carnivore')&&S.mp.diet.some(x=>x=='Vegan'||x=='Vegetarian')){S.mp.diet=l;alert('Carnivore can’t be combined with vegan or vegetarian.')}},
+gen:()=>{if(!busy&&ready())makePlan()},loadp:()=>load(paste),
+askc:()=>{if(ready())navigator.clipboard.writeText(ask()).then(()=>alert('Copied. Paste it into Claude with web search on, then copy the reply back here.'),()=>alert('Copy failed.'))},
+logm:v=>{const[i,j]=v.split('.'),x=S.mp.week.days[i].meals[j],n=k=>Math.max(0,Math.round(+x[k]||0));S.food.push({id:uid(),d:new Date().toDateString(),name:String(x[1]),kcal:n(2),p:n(3),c:n(4),f:n(5),fib:n(6)});toast('Added to today')},
+
 undo:()=>{if(gone&&S.a?.id==gone.id)S.a.items[gone.i].sets.splice(gone.j,0,gone.set);gone=null;$('#toast').textContent=''},
 paste:async()=>{try{setSteps(await navigator.clipboard.readText());save();render()}catch(e){alert('Could not paste. Type the number instead.')}},
 
@@ -221,13 +240,13 @@ document.addEventListener('click',e=>{if(swiped){swiped=0;e.stopImmediatePropaga
 document.addEventListener('click',e=>{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();const b=e.target.closest('[data-a]');if(!b)return;A[b.dataset.a](b.dataset.v);shown='';save();render()});
 document.addEventListener('change',e=>{const el=e.target,f=el.dataset.f;if(!f)return;let v=el.value;const p=f.split('.'),n=Math.max(0,+v||0);
 if(f=='file'){el.files[0]?.text().then(t=>{try{const d=JSON.parse(t);if(!Array.isArray(d.h)||!Array.isArray(d.w)||!d.cfg)throw 0;if(confirm('Replace current data with this backup?')){S=d;save();render()}}catch(x){alert('That is not a Lift backup file.')}});return}
-if(el.type=='color')return;if(f=='steps'){if(el.value!=='')setSteps(el.value);save();render();return}if(['water','burn','weigh'].includes(f)){const x=+el.value;if(x>0){const k=day();if(f=='water')A.water(x);else if(f=='burn')S.burn[k]=(S.burn[k]||0)+x;else{const lb=store(x);if(lb>70&&lb<700)weigh(lb);else alert('Check that weight.')}save();render()}return}if(p[0]=='c'){S.cfg[p[1]]=v;}else if(p[0]=='i')edit.items[p[2]][p[1]]=p[1]=='note'?v:p[1]=='wt'?store(n):n;
+if(el.type=='color')return;if(f.startsWith('mp.')){S.mp[f.slice(3)]=el.value;save();return}if(f=='steps'){if(el.value!=='')setSteps(el.value);save();render();return}if(['water','burn','weigh'].includes(f)){const x=+el.value;if(x>0){const k=day();if(f=='water')A.water(x);else if(f=='burn')S.burn[k]=(S.burn[k]||0)+x;else{const lb=store(x);if(lb>70&&lb<700)weigh(lb);else alert('Check that weight.')}save();render()}return}if(p[0]=='c'){S.cfg[p[1]]=v;}else if(p[0]=='i')edit.items[p[2]][p[1]]=p[1]=='note'?v:p[1]=='wt'?store(n):n;
 else if(p[0]=='s')S.a.items[p[2]].sets[p[3]][p[1]]=p[1]=='w'?store(n):Math.round(n);
 else if(f=='arest'+'.'+p[1])S.a.items[p[1]].rest=n;
 else if(f=='wname')edit.name=v||'Workout';else if(f=='q')q=v;
 save();if(f!='wname'&&p[0]!='i')setTimeout(render,120);else if(p[0]!='i')theme()});
 document.addEventListener('input',e=>{const el=e.target;if(el.type!='color')return;S.cfg[el.dataset.f.slice(2)]=el.value;theme();save()});
-document.addEventListener('input',e=>{const k=e.target.dataset.x;if(!k)return;if(k=='tn')tn=e.target.value;else F[k]=e.target.value});
+document.addEventListener('input',e=>{const k=e.target.dataset.x;if(!k)return;if(k=='paste'&&tab=='Plan'&&$('#sh').hidden)paste=e.target.value;else if(k=='tn')tn=e.target.value;else F[k]=e.target.value});
 document.addEventListener('gesturestart',e=>e.preventDefault());
 document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault()},{passive:false});
 render();
