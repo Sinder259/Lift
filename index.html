@@ -33,7 +33,8 @@ input:not([type=color]):not([type=file]){-webkit-appearance:none;appearance:none
 #sh{position:fixed;inset:0;z-index:9;background:#0008;display:flex;align-items:flex-end}#sh[hidden]{display:none}
 #sh>div{width:100%;max-width:600px;margin:auto auto 0;max-height:80vh;overflow-y:auto;overscroll-behavior:contain;background:var(--sf);color:var(--tx);border-radius:28px 28px 0 0;padding:20px 18px calc(24px + env(safe-area-inset-bottom))}
 .c>details{margin:10px 0 -8px}summary{display:flex;align-items:center;gap:8px;list-style:none;min-height:44px}summary::-webkit-details-marker{display:none}summary:after{content:"⌄";opacity:.6}.c>details>summary{justify-content:center}details.c{padding-top:12px;padding-bottom:12px}
-</style></head><body><main id="m"></main><div id="tm" hidden></div><nav id="nv"></nav><div id="sh" hidden></div>
+#toast{position:fixed;left:20px;right:20px;top:calc(12px + env(safe-area-inset-top));z-index:10;margin:auto;max-width:400px;padding:14px;border-radius:20px;background:var(--ac);color:var(--on);font-weight:700;text-align:center;box-shadow:0 8px 30px #0005}#toast:empty{display:none}
+</style></head><body><main id="m"></main><div id="tm" hidden></div><nav id="nv"></nav><div id="sh" hidden></div><div id="toast" role="status"></div>
 <script>
 const $=s=>document.querySelector(s),uid=()=>Math.random().toString(36).slice(2,9),
 esc=s=>String(s??'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'),DAY=864e5;
@@ -62,7 +63,7 @@ const btn=(a,t,v='',c='')=>`<button class="${c}" data-a="${a}" data-v="${esc(v)}
 const inp=(f,v,type='text',extra='')=>`<input data-f="${f}" type="${type}" value="${esc(v)}" ${extra}>`;
 const num=(f,v,l)=>`<label class="g"><small>${l}</small>${inp(f,v,'number','inputmode="decimal" min="0" step="any"')}</label>`;
 const opts=(list,v)=>list.map(o=>`<option ${o==v?'selected':''}>${esc(o)}</option>`).join('');
-const hist=list=>list.map(w=>`<details class="c"><summary><b>${esc(w.name)}</b> <small>${new Date(w.start).toLocaleDateString()}, ${fmt(wvol(w))} ${S.cfg.unit}</small></summary>${w.items.map(i=>`<p><b>${esc(i.ex)}</b> <small>${fmt(vol(i.sets))} ${S.cfg.unit}</small><br>${i.sets.filter(s=>s.d).map(s=>disp(s.w)+' × '+s.r).join(', ')}</p>`).join('')}<div class="row">${btn('delh','Delete',w.id)}</div></details>`).join('')||'<div class="c">No workouts yet.</div>';
+const hist=list=>list.map(w=>`<details class="c"><summary><b>${esc(w.name)}</b> <small>${new Date(w.start).toLocaleDateString()}, ${fmt(wvol(w))} ${S.cfg.unit}</small></summary>${w.items.map(i=>`<p><b>${esc(i.ex)}</b> <small>${fmt(vol(i.sets))} ${S.cfg.unit}</small><br>${i.sets.filter(s=>s.d).map(s=>disp(s.w)+' × '+s.r).join(', ')}</p>`).join('')}<div class="row">${btn('edith','Edit',w.id,'g')}${btn('delh','Delete',w.id,'g')}</div></details>`).join('')||'<div class="c">No workouts yet.</div>';
 function line(data,zoom){if(!data.some(d=>d[1]))return'<div class="c">No data yet.</div>';const max=Math.max(...data.map(d=>d[1])),n=data.length,lo=zoom?Math.min(...data.map(d=>d[1]))*.97:0,p=data.map(([l,v],i)=>[n>1?20+i*260/(n-1):150,110-(v-lo)/(max-lo||1)*90]),pts=p.join(' ');
 return`<div class="c"><svg viewBox="0 0 300 140"><defs><linearGradient id="gr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--ac);stop-opacity:.5"/><stop offset="1" style="stop-color:var(--ac);stop-opacity:0"/></linearGradient></defs><polygon fill="url(#gr)" points="${p[0][0]},112 ${pts} ${p[n-1][0]},112"/><polyline fill="none" style="stroke:var(--ac)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" points="${pts}"/>${p.map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r="3.5" style="fill:var(--ac)"/><g style="fill:var(--tx);font-size:9px" text-anchor="middle"><text x="${x}" y="${y-9}">${Math.round(data[i][1])||''}</text><text x="${x}" y="132">${esc(data[i][0])}</text></g>`).join('')}</svg></div>`}
 let fday=0;
@@ -71,6 +72,10 @@ function plan(){const p=S.prof;if(!p)return;const kg=p.lb*.45359237,bmr=10*kg+6.
 kcal=Math.round(Math.max(tdee+{Lose:-400,Maintain:0,Gain:300}[p.goal],bmr,p.sex=='Male'?1500:1200)),pr=Math.round(kg*(p.goal=='Maintain'?1.6:1.8)),f=Math.round(kcal*.27/9);
 return{kg,kcal,p:pr,f,c:Math.max(0,Math.round((kcal-pr*4-f*9)/4)),fib:Math.round(kcal*.014),tdee:Math.round(tdee),active:Math.round(tdee-bmr)}}
 const bar=(l,v,t,u='')=>`<div style="margin-top:12px"><div class="hd"><b>${l}</b><small>${Math.round(v)}${t?' / '+Math.round(t):''} ${u}</small></div><progress max="${t||1}" value="${t?Math.min(v,t):0}"></progress></div>`;
+const best=ex=>Math.max(0,...S.h.flatMap(w=>w.items.filter(i=>i.ex==ex).flatMap(i=>i.sets.filter(s=>s.d).map(s=>s.w))));
+function hint(x){const p=prev(x.ex),goal=x.reps||S.w.flatMap(w=>w.items).find(i=>i.ex==x.ex)?.reps;if(!goal||p.length<x.sets.length||!p.every(s=>s.r>=goal))return 0;const top=Math.max(...p.map(s=>s.w));return top?store(+(disp(top)+(imp()?5:2.5)).toFixed(1)):0}
+let tt;const toast=m=>{const el=$('#toast');el.textContent=m;clearTimeout(tt);tt=setTimeout(()=>el.textContent='',3500)};
+const due=()=>S.h.length&&Date.now()-(S.lastBackup||Math.min(...S.h.map(w=>w.start)))>30*DAY&&Date.now()>(S.snooze||0);
 const V={
 Food(){const P=plan(),k=day(),log=S.food.filter(x=>x.d==k),sum=key=>log.reduce((a,x)=>a+(+x[key]||0),0),ml=S.water[k]||0,w=imp()?ml/29.5735:ml,
 burned=(S.burn[k]||0)+(P?S.h.filter(h=>h.end&&dk(h.start)==k).reduce((a,h)=>a+4*P.kg*Math.min(3,(h.end-h.start)/36e5),0):0);
@@ -85,7 +90,7 @@ ${bar('Calories',sum('kcal'),P?.kcal)}${bar('Protein',sum('p'),P?.p,'g')}${bar('
 Home(){const d=new Date(),f=new Date(d.getFullYear(),d.getMonth()+month,1),inM=S.h.filter(w=>{const x=new Date(w.start);return x.getMonth()==f.getMonth()&&x.getFullYear()==f.getFullYear()}),now=S.h.filter(w=>new Date(w.start).getMonth()==d.getMonth()&&new Date(w.start).getFullYear()==d.getFullYear()),days=new Set(inM.map(w=>dk(w.start))),today=S.w.find(w=>w.days.includes(d.getDay()));
 let cells='SMTWTFS'.split('').map(x=>`<small>${x}</small>`).join('')+'<i></i>'.repeat(f.getDay());
 for(let i=1;i<=new Date(f.getFullYear(),f.getMonth()+1,0).getDate();i++){const k=new Date(f.getFullYear(),f.getMonth(),i).toDateString();cells+=btn('day',i,k,days.has(k)?'on':'')}
-return`<h1>${d.toLocaleDateString(undefined,{weekday:'long'})}</h1><div class="c"><b class="n">${S.a?esc(S.a.name):today?esc(today.name):'Rest day'}</b><div class="row">${S.a?btn('go','Resume workout','','p g'):today?S.w.filter(w=>w.days.includes(d.getDay())).map(w=>btn('start','Start '+esc(w.name),w.id,'p g')).join(''):btn('tab','Choose a workout','Workouts','p g')}</div></div>
+return`<h1>${d.toLocaleDateString(undefined,{weekday:'long'})}</h1>${due()?`<div class="c"><b>Time to back up your data</b><div class="row">${btn('export','Back up now','','p g')}${btn('later','Later','','g')}</div></div>`:''}<div class="c"><b class="n">${S.a?esc(S.a.name):today?esc(today.name):'Rest day'}</b><div class="row">${S.a?btn('go','Resume workout','','p g'):today?S.w.filter(w=>w.days.includes(d.getDay())).map(w=>btn('start','Start '+esc(w.name),w.id,'p g')).join(''):btn('tab','Choose a workout','Workouts','p g')}</div></div>
 <div class="g3">${stat(now.length,'Workouts')}${stat(fmt(now.reduce((a,w)=>a+wvol(w),0)),S.cfg.unit)}${stat(streak(),'Day streak')}</div>
 <div class="c"><div class="mh">${btn('mo','‹',-1)}<b>${f.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</b>${btn('mo','›',1)}</div><span class="pill">${inM.length} workout${inM.length==1?'':'s'}</span><div class="cal">${cells}</div></div>${pick?hist(S.h.filter(w=>dk(w.start)==pick)):''}`},
 Workouts(){if(edit)return`<h1>Edit workout</h1><div class="c"><label><small>Name</small>${inp('wname',edit.name)}</label><label><small>Scheduled days</small></label><div class="chips">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((n,i)=>btn('wd',n,i,edit.days.includes(i)?'p':'')).join('')}</div></div>
@@ -94,7 +99,7 @@ ${btn('pickadd','+ Add exercise','','wide')}<div class="row">${btn('cancel','Can
 return`<h1>Workouts</h1>${S.w.map(w=>`<div class="c"><b>${esc(w.name)}</b><br><small>${w.items.map(i=>esc(i.ex)).join(', ')}</small><div class="row">${btn('start','Start',w.id,'p g')}${btn('editw','Edit',w.id,'g')}</div><details><summary><small>More</small></summary><div class="row">${btn('dup','Duplicate',w.id,'g')}${btn('delw','Delete',w.id,'g')}</div></details></div>`).join('')}${btn('new','New workout','','p wide')}<div class="row">${btn('tab','Exercise library','Library','g')}</div>`},
 Library(){const l=lib().filter(e=>(mus=='All'||e.m==mus)&&(e.n+e.e).toLowerCase().includes(q.toLowerCase()));return`<h1>Exercises</h1>${inp('q',q,'search','placeholder="Search"')}<div class="chips">${['All',...M].map(m=>btn('mus',m,m,m==mus?'p':'')).join('')}</div>${btn('form','+ Custom exercise','','p wide')}<div class="c" style="margin-top:16px">${l.map(e=>`<div class="li"><span><b>${esc(e.n)}</b><br><small>${e.m}, ${esc(e.e)}${e.d?'. '+esc(e.d):''}</small></span>${e.id?btn('form','Edit',e.id)+btn('delex','✕',e.id,'ic'):''}</div>`).join('')||'No matches.'}</div>`},
 Active(){const a=S.a;return`<h1>${esc(a.name)}</h1><div class="g3">${stat(fmt(wvol(a)),S.cfg.unit+' volume')}${stat(done(a).length,'sets done')}${stat(done(a).reduce((n,s)=>n+s.r,0),'reps')}</div><p></p>
-${a.items.map((x,i)=>`<div class="c"><b>${esc(x.ex)}</b> <small>${fmt(vol(x.sets))} ${S.cfg.unit}</small><br><small>${x.note?esc(x.note)+'<br>':''}Last time: ${prev(x.ex).map(s=>disp(s.w)+' × '+s.r).join(', ')||'no record'}</small>
+${a.items.map((x,i)=>`<div class="c"><b>${esc(x.ex)}</b> <small>${fmt(vol(x.sets))} ${S.cfg.unit}</small><br><small>${x.note?esc(x.note)+'<br>':''}Last time: ${prev(x.ex).map(s=>disp(s.w)+' × '+s.r).join(', ')||'no record'}</small>${hint(x)&&x.sets.some(s=>!s.d&&s.w<hint(x))?`<div class="row">${btn('bump','Try '+disp(hint(x))+' '+S.cfg.unit,i,'p g')}</div>`:''}
 ${x.sets.map((s,j)=>`<div class="set">${num(`s.w.${i}.${j}`,disp(s.w),S.cfg.unit)}${num(`s.r.${i}.${j}`,s.r,'Reps')}${btn('tick',s.d?'✓':'Done',i+'.'+j,s.d?'p':'')}</div>`).join('')}
 <div class="row">${btn('adds','+ Set',i,'g')}${btn('rms','− Set',i,'g')}</div><details><summary><small>Rest timer</small></summary>${num('arest.'+i,x.rest,'Seconds')}<div class="row">${btn('rest','Start timer',x.rest,'g')}</div></details></div>`).join('')}<div class="row">${btn('discard','Discard')}${btn('finish','Finish workout','','p g')}</div>`},
 History(){return`<h1>History</h1>${hist([...S.h].sort((a,b)=>b.start-a.start))}`},
@@ -164,8 +169,8 @@ savet:()=>{const name=tn.trim();if(!name)return alert('Type a theme name first.'
 use:i=>{const{name,...c}=S.themes[i];Object.assign(S.cfg,c)},delt:i=>{if(confirm('Delete this theme?'))S.themes.splice(i,1)},
 
 tab:v=>{tab=v;edit=null;scrollTo(0,0)},go:()=>tab='Active',mo:v=>{month+=+v;pick=null},day:v=>pick=v,
-start:id=>{if(!S.a){const w=S.w.find(w=>w.id==id);S.a={id:uid(),name:w.name,start:Date.now(),items:w.items.map(x=>{const p=prev(x.ex);return{ex:x.ex,rest:x.rest,note:x.note,sets:[...Array(Math.max(1,+x.sets))].map(()=>({w:x.wt||p[0]?.w||0,r:+x.reps,d:0}))}})}}tab='Active';scrollTo(0,0)},
-tick:v=>{const[i,j]=v.split('.'),x=S.a.items[i],s=x.sets[j];s.d=s.d?0:1;if(s.d&&x.rest>0)rest(x.rest)},
+start:id=>{if(!S.a){const w=S.w.find(w=>w.id==id);S.a={id:uid(),name:w.name,start:Date.now(),items:w.items.map(x=>{const p=prev(x.ex);return{ex:x.ex,reps:+x.reps,rest:x.rest,note:x.note,sets:[...Array(Math.max(1,+x.sets))].map(()=>({w:x.wt||p[0]?.w||0,r:+x.reps,d:0}))}})}}tab='Active';scrollTo(0,0)},
+tick:v=>{const[i,j]=v.split('.'),x=S.a.items[i],s=x.sets[j];s.d=s.d?0:1;if(s.d&&x.rest>0)rest(x.rest);const top=Math.max(best(x.ex),...x.sets.filter(o=>o!==s&&o.d).map(o=>o.w));if(s.d&&s.r>0&&best(x.ex)&&s.w>top+.01)toast('🏆 New record: '+x.ex+', '+disp(s.w)+' '+S.cfg.unit)},
 adds:i=>{const l=S.a.items[i].sets;l.push({...(l.at(-1)||{w:0,r:10}),d:0})},rms:i=>S.a.items[i].sets.pop(),
 finish:()=>{if(!done(S.a).length)return alert('Mark at least one set as done first.');S.a.end=Date.now();S.h.push(S.a);S.a=S.t=null;tab='History'},
 discard:()=>{if(confirm('Discard this workout?'))S.a=S.t=null},
@@ -181,7 +186,13 @@ delex:id=>{if(confirm('Delete this exercise?'))S.ex=S.ex.filter(e=>e.id!=id)},
 chart:v=>chart=v,
 sound:()=>S.cfg.sound=!S.cfg.sound,
 wipe:()=>{if(confirm('Erase all workout history? Export first if unsure.'))S.h=[]},
-export:()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download='lift-backup.json';a.click()}};
+export:async()=>{const file=new File([JSON.stringify(S)],'lift-backup.json',{type:'application/json'});
+if(navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]})}catch(e){return}}else{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click()}S.lastBackup=Date.now();save();render()},
+later:()=>S.snooze=Date.now()+7*DAY,
+bump:i=>{const x=S.a.items[i],w=hint(x);x.sets.forEach(s=>{if(!s.d)s.w=w})},
+edith:id=>{const w=S.h.find(w=>w.id==id);F={id};w.items.forEach((x,i)=>x.sets.forEach((t,j)=>{if(t.d){F[`${i}.${j}.w`]=disp(t.w);F[`${i}.${j}.r`]=t.r}}));
+sheet(`<b>Edit ${esc(w.name)}</b><p><small>Set reps to 0 to remove a set.</small></p>${w.items.map((x,i)=>`<p><b>${esc(x.ex)}</b></p>${x.sets.map((t,j)=>t.d?`<div class="two">${inF(i+'.'+j+'.w','Weight, '+S.cfg.unit)}${inF(i+'.'+j+'.r','Reps')}</div>`:'').join('')}`).join('')}<div class="row">${btn('saveh','Save changes','','p g')}</div>`)},
+saveh:()=>{const w=S.h.find(w=>w.id==F.id);w.items.forEach((x,i)=>x.sets=x.sets.filter((t,j)=>{const k=`${i}.${j}.`;if(!t.d)return true;const r=Math.round(+F[k+'r']||0),v=+F[k+'w'];if(v!=disp(t.w))t.w=Math.max(0,store(v||0));t.r=r;return r>0}));sheet()}};
 document.addEventListener('click',e=>{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();const b=e.target.closest('[data-a]');if(!b)return;A[b.dataset.a](b.dataset.v);shown='';save();render()});
 document.addEventListener('change',e=>{const el=e.target,f=el.dataset.f;if(!f)return;let v=el.value;const p=f.split('.'),n=Math.max(0,+v||0);
 if(f=='file'){el.files[0]?.text().then(t=>{try{const d=JSON.parse(t);if(!Array.isArray(d.h)||!Array.isArray(d.w)||!d.cfg)throw 0;if(confirm('Replace current data with this backup?')){S=d;save();render()}}catch(x){alert('That is not a Lift backup file.')}});return}
